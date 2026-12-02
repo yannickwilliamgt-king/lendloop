@@ -1,12 +1,13 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import { CATEGORIES, CONDITIONS, LOAN_STATUSES } from "./constants";
+import { CATEGORIES, CONDITIONS, LOAN_STATUSES, LOCALES } from "./constants";
 
-export { CATEGORIES, CONDITIONS, LOAN_STATUSES };
+export { CATEGORIES, CONDITIONS, LOAN_STATUSES, LOCALES };
 
 export const category = v.union(...CATEGORIES.map((c) => v.literal(c)));
 export const condition = v.union(...CONDITIONS.map((c) => v.literal(c)));
 export const loanStatus = v.union(...LOAN_STATUSES.map((s) => v.literal(s)));
+export const locale = v.union(...LOCALES.map((l) => v.literal(l)));
 export const role = v.union(v.literal("admin"), v.literal("user"));
 
 export default defineSchema({
@@ -17,6 +18,8 @@ export default defineSchema({
     email: v.optional(v.string()),
     role,
     trustedLender: v.boolean(),
+    // Language chosen in the UI; n8n writes notifications in it.
+    locale: v.optional(locale),
   })
     .index("by_token", ["tokenIdentifier"])
     .index("by_email", ["email"]),

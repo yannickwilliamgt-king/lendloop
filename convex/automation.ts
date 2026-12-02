@@ -26,7 +26,7 @@ export const overdueLoans = internalQuery({
         toolName: tool?.name ?? "a tool",
         endDate: loan.endDate,
         daysOverdue: daysBetween(loan.endDate, today),
-        borrower: { firstName: borrower ? firstName(borrower.name) : "Neighbor", email: borrower?.email ?? null },
+        borrower: { firstName: borrower ? firstName(borrower.name) : "Neighbor", email: borrower?.email ?? null, locale: borrower?.locale ?? "en" },
       });
     }
     return out;

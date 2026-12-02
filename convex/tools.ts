@@ -7,9 +7,12 @@ import { category, condition } from "./schema";
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? "Neighbor";
 
-function cleanText(value: string, field: string, max: number, min = 1): string {
+function cleanText(value: string, field: "name" | "description", max: number, min = 1): string {
   const s = value.trim();
-  if (s.length < min || s.length > max) invalid(`${field} must be between ${min} and ${max} characters.`);
+  if (s.length < min || s.length > max) {
+    const label = field === "name" ? "Name" : "Description";
+    invalid("invalid.length", `${label} must be between ${min} and ${max} characters.`, { field, min, max });
+  }
   return s;
 }
 
@@ -72,10 +75,10 @@ export const create = mutation({
     const me = await requireUser(ctx);
     return await ctx.db.insert("tools", {
       ownerId: me._id,
-      name: cleanText(args.name, "Name", 80, 2),
+      name: cleanText(args.name, "name", 80, 2),
       category: args.category,
       condition: args.condition,
-      description: cleanText(args.description, "Description", 500, 0),
+      description: cleanText(args.description, "description", 500, 0),
       onLoan: false,
       removed: false,
     });
@@ -89,12 +92,12 @@ export const update = mutation({
     const tool = await ctx.db.get(toolId);
     if (!tool || tool.removed) notFound("Tool");
     // Users edit only their own listings. Admins moderate by removing, not by rewriting.
-    if (tool.ownerId !== me._id) forbidden("You can only edit your own listings.");
+    if (tool.ownerId !== me._id) forbidden("forbidden.editOwn", "You can only edit your own listings.");
     await ctx.db.patch(toolId, {
-      name: cleanText(args.name, "Name", 80, 2),
+      name: cleanText(args.name, "name", 80, 2),
       category: args.category,
       condition: args.condition,
-      description: cleanText(args.description, "Description", 500, 0),
+      description: cleanText(args.description, "description", 500, 0),
     });
   },
 });
@@ -107,8 +110,8 @@ export const remove = mutation({
     const tool = await ctx.db.get(toolId);
     if (!tool || tool.removed) notFound("Tool");
     const isOwner = tool.ownerId === me._id;
-    if (!isOwner && me.role !== "admin") forbidden("You can only delete your own listings.");
-    if (isOwner && me.role !== "admin" && tool.onLoan) invalid("This tool is on loan: mark it as returned first.");
+    if (!isOwner && me.role !== "admin") forbidden("forbidden.deleteOwn", "You can only delete your own listings.");
+    if (isOwner && me.role !== "admin" && tool.onLoan) invalid("invalid.onLoan", "This tool is on loan: mark it as returned first.");
     await ctx.db.patch(toolId, { removed: true });
     await closeOpenLoans(ctx, toolId);
   },

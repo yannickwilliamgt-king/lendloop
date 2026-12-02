@@ -24,7 +24,8 @@ async function setup() {
   const alice = as("alice", "Alice Owner", "alice@example.com");
   const bob = as("bob", "Bob Borrower", "bob@example.com");
   const carol = as("carol", "Carol Admin", "carol@example.com");
-  for (const u of [alice, bob, carol]) await u.mutation(api.users.store, {});
+  await alice.mutation(api.users.store, { locale: "fr" });
+  for (const u of [bob, carol]) await u.mutation(api.users.store, {});
   await t.mutation(internal.users.setRole, { email: "carol@example.com", role: "admin" });
   const drill = await alice.mutation(api.tools.create, {
     name: "Cordless drill",
@@ -114,6 +115,10 @@ describe("loan lifecycle", () => {
     const { t, alice, bob, drill } = await setup();
     const today = todayUTC();
     await expect(alice.mutation(api.loans.request, { toolId: drill, startDate: today, endDate: today })).rejects.toThrow(/your own tool/);
+    // Errors carry a stable key the UI translates (en / fr / es).
+    await expect(alice.mutation(api.loans.request, { toolId: drill, startDate: today, endDate: today })).rejects.toMatchObject({
+      data: { code: "INVALID", key: "invalid.ownTool" },
+    });
     await expect(bob.mutation(api.loans.request, { toolId: drill, startDate: addDays(today, -1), endDate: today })).rejects.toThrow(/past/);
     await expect(bob.mutation(api.loans.request, { toolId: drill, startDate: addDays(today, 3), endDate: today })).rejects.toThrow(/on or after/);
 
@@ -153,7 +158,7 @@ describe("n8n outbox (Convex → n8n)", () => {
 
     expect(calls).toHaveLength(1);
     const body = JSON.parse(calls[0].body);
-    expect(body.recipient).toEqual({ role: "owner", firstName: "Alice", email: "alice@example.com" });
+    expect(body.recipient).toEqual({ role: "owner", firstName: "Alice", email: "alice@example.com", locale: "fr" });
     expect(JSON.stringify(body)).not.toContain("bob@example.com"); // only the recipient's contact
     const ok = await verify(WEBHOOK_SECRET, calls[0].headers.get(SIGNATURE_HEADER), "POST", "/webhook/lendloop-loan-events", calls[0].body);
     expect(ok).toEqual({ ok: true });

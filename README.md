@@ -27,6 +27,17 @@ A neighborhood tool-lending board: neighbors list the tools they are willing to 
 - View all loans and mark a lender as **Trusted Lender**.
 - **Automation health**: queued and failed notifications, plus errors reported by the n8n error workflow.
 
+## Languages (English, French, Spanish)
+
+- **Interface:** typed dictionaries in `src/i18n/{en,fr,es}.ts`. TypeScript refuses a translation that misses a key.
+  - The language is picked from the user's saved choice, then the browser's language, then English.
+  - It can be changed with the 🌐 selector in the header.
+  - Dates and relative times ("2 hours ago", "hace 2 horas") use `Intl`.
+- **Clerk** sign-in screens follow the chosen language (`@clerk/localizations`).
+- **Server errors** carry a stable `key` and `params` (e.g. `invalid.tooLong`, `{ max: 30 }`), which the UI translates. The English `message` stays as a fallback for logs and tests.
+- **Notifications:** each user's language is saved in Convex (`users.locale`) and sent in the webhook payload. n8n writes notifications and reminders in that language.
+- **Listings** are shown as their owner wrote them. Automatic translation of user content is a possible next step: see "What I would change for production".
+
 ## Architecture
 
 ```mermaid
@@ -234,6 +245,11 @@ To try it yourself, backdate an approved loan with `npx convex run seed:backdate
   - Expose only `/webhook/*` publicly, with the UI behind SSO or a VPN.
   - Pin the image version and enable backups.
 - **Dead-letter replay.** Add an admin button to re-queue `failed` outbox events once n8n is healthy again.
+- **Translate listings automatically.**
+  - Detect each listing's language when it is saved.
+  - Translate it on first view into the viewer's language from a Convex action (DeepL API Free, Azure Translator F0, or a self-hosted LibreTranslate container next to n8n).
+  - Cache each translation per listing and language, so a listing is translated once per language.
+  - Show "Translated from English · show original".
 - **Time zones.** Store each neighborhood's time zone and compute "overdue" and reminder time locally instead of in UTC.
 - **Abuse limits.** Rate-limit requests per user, cap pending requests, and add reporting and blocking between neighbors.
 - **Observability.** Sentry on the front end and Convex, structured logs shipped to Datadog, an alert when `failed` notifications or workflow errors appear, and a dashboard for delivery latency.

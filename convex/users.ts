@@ -1,12 +1,12 @@
 import { v } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { getViewer, notFound, requireAdmin } from "./lib/auth";
-import { role } from "./schema";
+import { locale, role } from "./schema";
 
 /** Called by the client right after sign-in: creates or refreshes the user's row. */
 export const store = mutation({
-  args: {},
-  handler: async (ctx) => {
+  args: { locale: v.optional(locale) },
+  handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return null;
     // name/email come from the Clerk session token claims (see README → Clerk step 5).
@@ -16,12 +16,21 @@ export const store = mutation({
       .query("users")
       .withIndex("by_token", (q) => q.eq("tokenIdentifier", identity.tokenIdentifier))
       .unique();
+    const preferred = args.locale ?? existing?.locale;
     if (existing) {
-      if (existing.name !== name || existing.email !== email) await ctx.db.patch(existing._id, { name, email });
+      if (existing.name !== name || existing.email !== email || existing.locale !== preferred)
+        await ctx.db.patch(existing._id, { name, email, locale: preferred });
       return existing._id;
     }
     // Role is never taken from the client: everyone starts as "user".
-    return await ctx.db.insert("users", { tokenIdentifier: identity.tokenIdentifier, name, email, role: "user", trustedLender: false });
+    return await ctx.db.insert("users", {
+      tokenIdentifier: identity.tokenIdentifier,
+      name,
+      email,
+      role: "user",
+      trustedLender: false,
+      locale: preferred,
+    });
   },
 });
 
@@ -30,7 +39,7 @@ export const me = query({
   handler: async (ctx) => {
     const user = await getViewer(ctx);
     if (!user) return null;
-    return { _id: user._id, name: user.name, role: user.role, trustedLender: user.trustedLender };
+    return { _id: user._id, name: user.name, role: user.role, trustedLender: user.trustedLender, locale: user.locale ?? "en" };
   },
 });
 

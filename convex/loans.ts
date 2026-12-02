@@ -14,17 +14,17 @@ export const request = mutation({
     const me = await requireUser(ctx);
     const tool = await ctx.db.get(toolId);
     if (!tool || tool.removed) notFound("Tool");
-    if (tool.ownerId === me._id) invalid("You cannot borrow your own tool.");
-    if (!isIsoDay(startDate) || !isIsoDay(endDate)) invalid("Dates must be valid days (YYYY-MM-DD).");
-    if (startDate < todayUTC()) invalid("The start date cannot be in the past.");
-    if (endDate < startDate) invalid("The end date must be on or after the start date.");
-    if (daysBetween(startDate, endDate) + 1 > MAX_LOAN_DAYS) invalid(`A loan cannot be longer than ${MAX_LOAN_DAYS} days.`);
+    if (tool.ownerId === me._id) invalid("invalid.ownTool", "You cannot borrow your own tool.");
+    if (!isIsoDay(startDate) || !isIsoDay(endDate)) invalid("invalid.dates", "Dates must be valid days (YYYY-MM-DD).");
+    if (startDate < todayUTC()) invalid("invalid.pastStart", "The start date cannot be in the past.");
+    if (endDate < startDate) invalid("invalid.endBeforeStart", "The end date must be on or after the start date.");
+    if (daysBetween(startDate, endDate) + 1 > MAX_LOAN_DAYS) invalid("invalid.tooLong", `A loan cannot be longer than ${MAX_LOAN_DAYS} days.`, { max: MAX_LOAN_DAYS });
 
     const loans = await ctx.db.query("loans").withIndex("by_tool", (q) => q.eq("toolId", toolId)).collect();
     if (loans.some((l) => l.status === "approved" && overlaps(l.startDate, l.endDate, startDate, endDate)))
-      invalid("The tool is already lent during these dates.");
+      invalid("invalid.alreadyLent", "The tool is already lent during these dates.");
     if (loans.some((l) => l.borrowerId === me._id && l.status === "requested"))
-      invalid("You already have a pending request for this tool.");
+      invalid("invalid.pendingExists", "You already have a pending request for this tool.");
 
     const loanId = await ctx.db.insert("loans", {
       toolId,
@@ -46,16 +46,16 @@ export const decide = mutation({
     const me = await requireUser(ctx);
     const loan = await ctx.db.get(loanId);
     if (!loan || (loan.ownerId !== me._id && loan.borrowerId !== me._id)) notFound("Request");
-    if (loan.ownerId !== me._id) forbidden("Only the owner of the tool can answer this request.");
-    if (loan.status !== "requested") invalid("This request has already been answered.");
+    if (loan.ownerId !== me._id) forbidden("forbidden.ownerAnswers", "Only the owner of the tool can answer this request.");
+    if (loan.status !== "requested") invalid("invalid.alreadyAnswered", "This request has already been answered.");
 
     if (approve) {
       const tool = await ctx.db.get(loan.toolId);
-      if (!tool || tool.removed) invalid("This tool is no longer listed.");
-      if (tool.onLoan) invalid("The tool is currently on loan: mark it as returned first.");
+      if (!tool || tool.removed) invalid("invalid.notListed", "This tool is no longer listed.");
+      if (tool.onLoan) invalid("invalid.onLoan", "The tool is currently on loan: mark it as returned first.");
       const others = await ctx.db.query("loans").withIndex("by_tool", (q) => q.eq("toolId", loan.toolId)).collect();
       if (others.some((l) => l.status === "approved" && overlaps(l.startDate, l.endDate, loan.startDate, loan.endDate)))
-        invalid("Another approved loan overlaps these dates.");
+        invalid("invalid.overlap", "Another approved loan overlaps these dates.");
       await ctx.db.patch(loan.toolId, { onLoan: true });
     }
     const status = approve ? "approved" : "declined";
@@ -71,8 +71,8 @@ export const cancel = mutation({
     const me = await requireUser(ctx);
     const loan = await ctx.db.get(loanId);
     if (!loan || (loan.ownerId !== me._id && loan.borrowerId !== me._id)) notFound("Request");
-    if (loan.borrowerId !== me._id) forbidden("Only the borrower can cancel this request.");
-    if (loan.status !== "requested") invalid("Only pending requests can be cancelled.");
+    if (loan.borrowerId !== me._id) forbidden("forbidden.borrowerCancels", "Only the borrower can cancel this request.");
+    if (loan.status !== "requested") invalid("invalid.onlyPendingCancel", "Only pending requests can be cancelled.");
     await ctx.db.patch(loanId, { status: "cancelled", decidedAt: Date.now() });
     await enqueueLoanEvent(ctx, loanId, "cancelled");
   },
@@ -86,8 +86,8 @@ export const markReturned = mutation({
     const loan = await ctx.db.get(loanId);
     const isParty = loan && (loan.ownerId === me._id || loan.borrowerId === me._id);
     if (!loan || (!isParty && me.role !== "admin")) notFound("Loan");
-    if (loan.ownerId !== me._id && me.role !== "admin") forbidden("Only the owner can mark the tool as returned.");
-    if (loan.status !== "approved") invalid("Only an active loan can be marked as returned.");
+    if (loan.ownerId !== me._id && me.role !== "admin") forbidden("forbidden.ownerReturns", "Only the owner can mark the tool as returned.");
+    if (loan.status !== "approved") invalid("invalid.onlyActiveReturn", "Only an active loan can be marked as returned.");
     await ctx.db.patch(loanId, { status: "returned", returnedAt: Date.now() });
     await ctx.db.patch(loan.toolId, { onLoan: false });
     await enqueueLoanEvent(ctx, loanId, "returned");
@@ -128,16 +128,17 @@ async function activityFor(ctx: QueryCtx, loanId: Id<"loans">) {
     ctx.db.query("reminders").withIndex("by_loan", (q) => q.eq("loanId", loanId)).collect(),
   ]);
   return [
+    // No display text here: the UI builds the label in the viewer's language.
     ...events.map((e) => ({
       kind: "notification" as const,
       at: e.deliveredAt ?? e._creationTime,
-      label: `Notification "${e.loanStatus}"`,
+      loanStatus: e.loanStatus,
       state: e.state,
     })),
     ...reminders.map((r) => ({
       kind: "reminder" as const,
       at: r._creationTime,
-      label: "Overdue reminder",
+      loanStatus: undefined,
       state: r.outcome,
     })),
   ]

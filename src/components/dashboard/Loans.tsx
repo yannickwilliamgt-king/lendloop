@@ -3,19 +3,21 @@
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "../../../convex/_generated/api";
-import { formatDay, timeAgo } from "@/lib/labels";
+import { formatDay, timeAgo, useI18n } from "@/i18n/I18nProvider";
 import { Empty, ErrorText, Loading, StatusBadge, TrustedBadge, useAction } from "@/components/ui";
 
 type Loan = FunctionReturnType<typeof api.loans.myRequests>[number];
 
 export function MyRequests() {
+  const { t } = useI18n();
   const loans = useQuery(api.loans.myRequests);
-  return <LoanList loans={loans} empty="You haven't asked to borrow anything yet." perspective="borrower" />;
+  return <LoanList loans={loans} empty={t.loans.emptyMine} perspective="borrower" />;
 }
 
 export function Incoming() {
+  const { t } = useI18n();
   const loans = useQuery(api.loans.incoming);
-  return <LoanList loans={loans} empty="Nobody has asked to borrow your tools yet." perspective="owner" />;
+  return <LoanList loans={loans} empty={t.loans.emptyIncoming} perspective="owner" />;
 }
 
 export function LoanList({ loans, empty, perspective }: { loans: Loan[] | undefined; empty: string; perspective: "owner" | "borrower" | "admin" }) {
@@ -31,6 +33,7 @@ export function LoanList({ loans, empty, perspective }: { loans: Loan[] | undefi
 }
 
 function LoanCard({ loan, perspective }: { loan: Loan; perspective: "owner" | "borrower" | "admin" }) {
+  const { t, tag } = useI18n();
   const decide = useMutation(api.loans.decide);
   const cancel = useMutation(api.loans.cancel);
   const markReturned = useMutation(api.loans.markReturned);
@@ -38,16 +41,22 @@ function LoanCard({ loan, perspective }: { loan: Loan; perspective: "owner" | "b
 
   const who =
     perspective === "owner" ? (
-      <>Requested by {loan.borrowerFirstName}</>
+      <>{t.loans.requestedBy(loan.borrowerFirstName)}</>
     ) : perspective === "borrower" ? (
       <>
-        Lent by {loan.ownerFirstName} {loan.ownerTrusted && <TrustedBadge />}
+        {t.loans.lentBy(loan.ownerFirstName)} {loan.ownerTrusted && <TrustedBadge />}
       </>
     ) : (
-      <>
-        {loan.borrowerFirstName} borrows from {loan.ownerFirstName}
-      </>
+      <>{t.loans.borrowsFrom(loan.borrowerFirstName, loan.ownerFirstName)}</>
     );
+
+  const stateLabel = (state: string) => {
+    const s = t.loans.activityState;
+    if (state === "delivered" || state === "sent") return s.sent;
+    if (state === "pending") return s.queued;
+    if (state === "skipped") return s.skipped;
+    return s.failed;
+  };
 
   return (
     <li className="card p-4">
@@ -55,7 +64,7 @@ function LoanCard({ loan, perspective }: { loan: Loan; perspective: "owner" | "b
         <div>
           <p className="font-medium">{loan.toolName}</p>
           <p className="text-sm text-zinc-500">
-            {formatDay(loan.startDate)} → {formatDay(loan.endDate)} · <span className="inline-flex items-center gap-1">{who}</span>
+            {formatDay(loan.startDate, tag)} → {formatDay(loan.endDate, tag)} · <span className="inline-flex items-center gap-1">{who}</span>
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -65,10 +74,11 @@ function LoanCard({ loan, perspective }: { loan: Loan; perspective: "owner" | "b
       </div>
 
       {loan.activity.length > 0 && (
-        <ul className="mt-3 space-y-1 border-t border-black/5 pt-3 text-xs text-zinc-500" aria-label="Automation activity">
+        <ul className="mt-3 space-y-1 border-t border-black/5 pt-3 text-xs text-zinc-500" aria-label={t.loans.activityLabel}>
           {loan.activity.slice(0, 3).map((a, i) => (
             <li key={i}>
-              {a.kind === "reminder" ? "⏰" : "✉️"} {a.label} — {stateLabel(a.state)} {timeAgo(a.at)}
+              {a.kind === "reminder" ? "⏰" : "✉️"} {a.kind === "reminder" ? t.loans.reminder : t.loans.notification(t.status[a.loanStatus ?? "requested"])} —{" "}
+              {stateLabel(a.state)} {timeAgo(a.at, tag)}
             </li>
           ))}
         </ul>
@@ -79,38 +89,24 @@ function LoanCard({ loan, perspective }: { loan: Loan; perspective: "owner" | "b
         {loan.isOwner && loan.status === "requested" && (
           <>
             <button className="btn bg-brand-600 text-white hover:bg-brand-700" disabled={action.busy} onClick={() => action.run(() => decide({ loanId: loan._id, approve: true }))}>
-              Approve
+              {t.loans.approve}
             </button>
             <button className="btn text-rose-700 hover:bg-rose-50" disabled={action.busy} onClick={() => action.run(() => decide({ loanId: loan._id, approve: false }))}>
-              Decline
+              {t.loans.decline}
             </button>
           </>
         )}
         {(loan.isOwner || perspective === "admin") && loan.status === "approved" && (
           <button className="btn bg-sky-600 text-white hover:bg-sky-700" disabled={action.busy} onClick={() => action.run(() => markReturned({ loanId: loan._id }))}>
-            Mark as returned
+            {t.loans.markReturned}
           </button>
         )}
         {loan.isBorrower && loan.status === "requested" && (
           <button className="btn hover:bg-zinc-100" disabled={action.busy} onClick={() => action.run(() => cancel({ loanId: loan._id }))}>
-            Cancel request
+            {t.loans.cancelRequest}
           </button>
         )}
       </div>
     </li>
   );
-}
-
-function stateLabel(state: string) {
-  switch (state) {
-    case "delivered":
-    case "sent":
-      return "sent";
-    case "pending":
-      return "queued";
-    case "skipped":
-      return "skipped (automation off)";
-    default:
-      return state;
-  }
 }

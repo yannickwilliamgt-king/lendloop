@@ -67,6 +67,7 @@ export const payload = internalQuery({
           role: toOwner ? "owner" : "borrower",
           firstName: recipient ? firstName(recipient.name) : "Neighbor",
           email: recipient?.email ?? null,
+          locale: recipient?.locale ?? "en",
         },
       },
     };

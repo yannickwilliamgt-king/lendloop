@@ -5,33 +5,32 @@ import { useQuery } from "convex/react";
 import Link from "next/link";
 import { api } from "../../convex/_generated/api";
 import { Header } from "@/components/Header";
-import { CATEGORY_ICON, CATEGORY_LABEL } from "@/lib/labels";
+import { CATEGORY_ICON } from "@/lib/labels";
+import { useI18n } from "@/i18n/I18nProvider";
 
 export default function Home() {
   const tools = useQuery(api.tools.listPublic);
+  const { t } = useI18n();
 
   return (
     <>
       <Header />
       <main className="flex-1">
         <section className="mx-auto max-w-6xl px-4 pt-16 pb-10">
-          <p className="text-sm font-semibold uppercase tracking-widest text-brand-600">Neighborhood tool library</p>
+          <p className="text-sm font-semibold uppercase tracking-widest text-brand-600">{t.home.kicker}</p>
           <h1 className="mt-3 max-w-2xl text-4xl font-bold tracking-tight sm:text-5xl">
-            Borrow what you need. <span className="text-brand-600">Lend what you don&apos;t.</span>
+            {t.brand.taglineStart} <span className="text-brand-600">{t.brand.taglineEnd}</span>
           </h1>
-          <p className="mt-4 max-w-xl text-zinc-600">
-            Drills, ladders, tents and pasta makers sit unused most of the year. LendLoop lets neighbors share them,
-            with reminders handled for you.
-          </p>
+          <p className="mt-4 max-w-xl text-zinc-600">{t.home.intro}</p>
           <div className="mt-6">
             <Show when="signed-out">
               <SignInButton mode="modal" forceRedirectUrl="/app" signUpForceRedirectUrl="/app">
-                <button className="btn bg-brand-600 px-5 py-2.5 text-white hover:bg-brand-700">Sign in to lend or borrow</button>
+                <button className="btn bg-brand-600 px-5 py-2.5 text-white hover:bg-brand-700">{t.header.signIn}</button>
               </SignInButton>
             </Show>
             <Show when="signed-in">
               <Link href="/app" className="btn bg-brand-600 px-5 py-2.5 text-white hover:bg-brand-700">
-                Go to my dashboard →
+                {t.home.goToDashboard}
               </Link>
             </Show>
           </div>
@@ -39,8 +38,8 @@ export default function Home() {
 
         <section className="mx-auto max-w-6xl px-4 pb-16">
           <div className="mb-4 flex items-baseline justify-between">
-            <h2 className="text-lg font-semibold">Available right now</h2>
-            {tools && <span className="text-sm text-zinc-500">{tools.length} tools</span>}
+            <h2 className="text-lg font-semibold">{t.home.availableNow}</h2>
+            {tools && <span className="text-sm text-zinc-500">{t.home.toolCount(tools.length)}</span>}
           </div>
           {tools === undefined ? (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -49,17 +48,17 @@ export default function Home() {
               ))}
             </div>
           ) : tools.length === 0 ? (
-            <div className="card p-8 text-center text-zinc-500">No tools listed yet. Be the first to lend one!</div>
+            <div className="card p-8 text-center text-zinc-500">{t.home.empty}</div>
           ) : (
             <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {tools.map((t) => (
-                <li key={t._id} className="card flex items-center gap-3 p-4">
+              {tools.map((tool) => (
+                <li key={tool._id} className="card flex items-center gap-3 p-4">
                   <span className="grid size-10 place-items-center rounded-lg bg-brand-50 text-xl" aria-hidden>
-                    {CATEGORY_ICON[t.category]}
+                    {CATEGORY_ICON[tool.category]}
                   </span>
                   <div>
-                    <p className="font-medium">{t.name}</p>
-                    <p className="text-sm text-zinc-500">{CATEGORY_LABEL[t.category]}</p>
+                    <p className="font-medium">{tool.name}</p>
+                    <p className="text-sm text-zinc-500">{t.categories[tool.category]}</p>
                   </div>
                 </li>
               ))}
@@ -67,9 +66,7 @@ export default function Home() {
           )}
         </section>
       </main>
-      <footer className="border-t border-black/5 py-6 text-center text-xs text-zinc-500">
-        LendLoop is a fictional company — demo project.
-      </footer>
+      <footer className="border-t border-black/5 py-6 text-center text-xs text-zinc-500">{t.home.footer}</footer>
     </>
   );
 }
