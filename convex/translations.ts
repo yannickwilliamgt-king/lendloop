@@ -94,7 +94,21 @@ export const save = internalMutation({
   },
 });
 
-type DeepLResponse = { translations: { detected_source_language: string; text: string }[] };
+/**
+ * Operator tool: empties the translation cache (e.g. after changing provider or fixing
+ * detection). Listings are translated again on their next read.
+ * `npx convex run translations:clearAll`
+ */
+export const clearAll = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const rows = await ctx.db.query("translations").collect();
+    for (const row of rows) await ctx.db.delete(row._id);
+    return rows.length;
+  },
+});
+
+type DeepLResponse ={ translations: { detected_source_language: string; text: string }[] };
 
 async function deepl(texts: string[], target: string, key: string): Promise<DeepLResponse> {
   // Free keys end with ":fx" and use a different host.
@@ -140,7 +154,8 @@ export const ensure = action({
         toolId: t._id,
         originalName: t.name,
         originalDescription: t.description,
-        sourceLang: name?.detected_source_language ?? "?",
+        // Short names fool language detection ("Pasta maker" → Dutch): trust the longer description when there is one.
+        sourceLang: (t.description ? desc?.detected_source_language : undefined) ?? name?.detected_source_language ?? "?",
         name: name?.text ?? t.name,
         description: t.description ? (desc?.text ?? t.description) : "",
       };

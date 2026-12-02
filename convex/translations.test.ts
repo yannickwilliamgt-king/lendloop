@@ -70,6 +70,25 @@ describe("listing translation (DeepL)", () => {
     expect(calls).toHaveLength(1);
   });
 
+  test("the source language comes from the description when there is one", async () => {
+    const { bob, tent } = await setup();
+    vi.stubEnv("DEEPL_API_KEY", "test-key:fx");
+    // Short name detected as Dutch, the longer description as English.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: RequestInit) => {
+        const body = JSON.parse(String(init.body));
+        return new Response(
+          JSON.stringify({ translations: body.text.map((s: string, i: number) => ({ detected_source_language: i % 2 === 0 ? "NL" : "EN", text: `[FR] ${s}` })) }),
+          { status: 200 },
+        );
+      }),
+    );
+    await bob.action(api.translations.ensure, { toolIds: [tent], lang: "fr" });
+    const [row] = (await bob.query(api.tools.list, { lang: "fr" })).filter((x) => x._id === tent);
+    expect(row.translation?.from).toBe("EN");
+  });
+
   test("a listing already in the reader's language is not shown as translated", async () => {
     const { bob, drill } = await setup();
     vi.stubEnv("DEEPL_API_KEY", "test-key:fx");
