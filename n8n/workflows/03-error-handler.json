@@ -1,0 +1,96 @@
+{
+  "id": "lendloopErrorWf1",
+  "name": "LendLoop – Error handler",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "id": "error-trigger",
+      "name": "On workflow error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "describe-and-sign-error",
+      "name": "Describe and sign error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// n8n Code node — \"Describe and sign error\" (Run once for all items).\n// Turns the Error Trigger payload into a short report and signs it for Convex,\n// so failed runs show up in the LendLoop admin page instead of failing silently.\nconst crypto = require(\"crypto\");\nconst { execution = {}, workflow = {} } = $input.first().json;\n\nconst report = {\n  workflow: String(workflow.name || \"unknown workflow\").slice(0, 200),\n  node: execution.lastNodeExecuted ? String(execution.lastNodeExecuted).slice(0, 200) : undefined,\n  message: String((execution.error && execution.error.message) || \"Unknown error\").slice(0, 2000),\n  executionId: execution.id ? String(execution.id) : undefined,\n};\nconsole.error(`[LendLoop automation error] ${report.workflow} › ${report.node || \"?\"}: ${report.message}`);\n\nconst body = JSON.stringify(report);\nconst t = Math.floor(Date.now() / 1000);\nconst v1 = crypto.createHmac(\"sha256\", $env.LENDLOOP_CALLBACK_SECRET).update(`${t}.POST./n8n/workflow-errors.${body}`).digest(\"hex\");\nreturn [{ json: { body, signature: `t=${t},v1=${v1}` } }];\n"
+      }
+    },
+    {
+      "id": "report-to-convex",
+      "name": "Report to Convex",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL }}/n8n/workflow-errors",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 10000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "On workflow error": {
+      "main": [
+        [
+          {
+            "node": "Describe and sign error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Describe and sign error": {
+      "main": [
+        [
+          {
+            "node": "Report to Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

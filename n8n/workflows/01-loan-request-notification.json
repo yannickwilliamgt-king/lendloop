@@ -1,0 +1,254 @@
+{
+  "id": "lendloopNotify01",
+  "name": "LendLoop – Loan request notification",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "lendloopErrorWf1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "nodes": [
+    {
+      "id": "webhook",
+      "name": "Loan event webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "6c1f4b8e-2d5a-4c1e-9b7a-3f0e1d2c4b5a",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-loan-events",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      }
+    },
+    {
+      "id": "verify-signature",
+      "name": "Verify signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// n8n Code node — \"Verify signature\" (Run once for all items).\n// Checks the HMAC that Convex puts on every webhook call, then de-duplicates retries by event id.\n// Needs: NODE_FUNCTION_ALLOW_BUILTIN=crypto, N8N_BLOCK_ENV_ACCESS_IN_NODE=false,\n//        LENDLOOP_WEBHOOK_SECRET (the same value as N8N_WEBHOOK_SECRET in Convex).\nconst crypto = require(\"crypto\");\n\nconst TOLERANCE_SECONDS = 300;\nconst PATH = $env.LENDLOOP_WEBHOOK_PATH || \"/webhook/lendloop-loan-events\";\nconst secret = $env.LENDLOOP_WEBHOOK_SECRET;\n\nconst item = $input.first();\nconst headers = item.json.headers || {};\nconst header = headers[\"x-lendloop-signature\"] || \"\";\n\n// The signature covers the exact bytes Convex sent, so we use the raw body, not re-serialised JSON.\nlet raw;\nif (item.binary && item.binary.data) {\n  raw = (await this.helpers.getBinaryDataBuffer(0, \"data\")).toString(\"utf8\");\n} else {\n  raw = JSON.stringify(item.json.body);\n}\n\nfunction check() {\n  if (!secret) return \"server secret not configured\";\n  const parts = Object.fromEntries(header.split(\",\").map((p) => p.trim().split(\"=\", 2)));\n  const t = Number(parts.t);\n  if (!Number.isFinite(t) || !parts.v1) return \"missing or malformed signature\";\n  if (Math.abs(Date.now() / 1000 - t) > TOLERANCE_SECONDS) return \"signature expired\";\n  const expected = crypto.createHmac(\"sha256\", secret).update(`${t}.POST.${PATH}.${raw}`).digest(\"hex\");\n  const a = Buffer.from(expected, \"hex\");\n  const b = Buffer.from(String(parts.v1), \"hex\");\n  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return \"bad signature\";\n  return null;\n}\n\nconst reason = check();\nif (reason) {\n  // Never log the body of a rejected request: it may not come from Convex at all.\n  console.warn(`LendLoop webhook rejected: ${reason}`);\n  return [{ json: { valid: false, reason } }];\n}\n\nconst event = JSON.parse(raw);\nconst seen = $getWorkflowStaticData(\"global\").processedEvents || {};\nreturn [{ json: { valid: true, duplicate: Boolean(seen[event.id]), event } }];\n"
+      }
+    },
+    {
+      "id": "valid-signature-",
+      "name": "Valid signature?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "Valid signature?-cond",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "reject-401-",
+      "name": "Reject (401)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        160
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"error\": \"unauthorized\" } }}",
+        "options": {
+          "responseCode": 401
+        }
+      }
+    },
+    {
+      "id": "already-processed-",
+      "name": "Already processed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        -60
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "Already processed?-cond",
+              "leftValue": "={{ $json.duplicate }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ack-duplicate-200-",
+      "name": "Ack duplicate (200)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        -200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"status\": \"duplicate\", \"eventId\": $json.event.id } }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "send-notification-mock-",
+      "name": "Send notification (mock)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        40
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// n8n Code node — \"Send notification (mock)\" (Run once for all items).\n// Builds the message for the one person concerned and \"sends\" it by logging it.\n// Swap this node for an Email / Slack / Discord node in production; nothing else changes.\nconst { event } = $input.first().json;\nconst { loan, recipient } = event;\nconst dates = `${loan.startDate} → ${loan.endDate}`;\n\nconst MESSAGES = {\n  requested: `Hi ${recipient.firstName}, a neighbor would like to borrow your \"${loan.toolName}\" (${dates}). Open LendLoop to approve or decline.`,\n  approved: `Good news ${recipient.firstName}! Your request for \"${loan.toolName}\" (${dates}) was approved.`,\n  declined: `Hi ${recipient.firstName}, your request for \"${loan.toolName}\" (${dates}) was declined.`,\n  cancelled: `Hi ${recipient.firstName}, the request for your \"${loan.toolName}\" (${dates}) was cancelled by the borrower.`,\n  returned: `Thanks ${recipient.firstName}! \"${loan.toolName}\" has been marked as returned.`,\n};\n\nconst text = MESSAGES[loan.status];\nif (!text) throw new Error(`Unknown loan status: ${loan.status}`); // -> error workflow + 500 so Convex retries\n\n// Mock delivery. Only the recipient's first name and the message are logged, never the e-mail.\nconsole.log(`[LendLoop notification] to=${recipient.role}:${recipient.firstName} event=${event.id} :: ${text}`);\n\n// Remember the event only after a successful send, so a failed send is retried by Convex.\nconst store = $getWorkflowStaticData(\"global\");\nstore.processedEvents = store.processedEvents || {};\nstore.processedEvents[event.id] = Date.now();\n// Keep the de-duplication window bounded (last 7 days).\nfor (const [id, at] of Object.entries(store.processedEvents)) if (Date.now() - at > 7 * 86400000) delete store.processedEvents[id];\n\nreturn [{ json: { eventId: event.id, channel: \"mock-log\", to: recipient.email ? \"redacted\" : null, text } }];\n"
+      }
+    },
+    {
+      "id": "ack-processed-200-",
+      "name": "Ack processed (200)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        40
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"status\": \"processed\", \"eventId\": $json.eventId } }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Loan event webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify signature": {
+      "main": [
+        [
+          {
+            "node": "Valid signature?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid signature?": {
+      "main": [
+        [
+          {
+            "node": "Already processed?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject (401)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already processed?": {
+      "main": [
+        [
+          {
+            "node": "Ack duplicate (200)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send notification (mock)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send notification (mock)": {
+      "main": [
+        [
+          {
+            "node": "Ack processed (200)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

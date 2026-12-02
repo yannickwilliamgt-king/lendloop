@@ -1,0 +1,32 @@
+# Self-hosted n8n for LendLoop's automations.
+#   cp n8n/.env.example n8n/.env   # then fill in the secrets (same values as in Convex)
+#   docker compose up -d           # n8n on http://localhost:5678
+#   npm run n8n:import             # imports the three workflows from n8n/workflows/
+services:
+  n8n:
+    image: n8nio/n8n:2.49.9
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5678:5678"
+    env_file:
+      - n8n/.env
+    environment:
+      GENERIC_TIMEZONE: ${GENERIC_TIMEZONE:-UTC}
+      TZ: ${GENERIC_TIMEZONE:-UTC}
+      # Code nodes need `crypto` for HMAC and $env to read the secrets below.
+      NODE_FUNCTION_ALLOW_BUILTIN: crypto
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      N8N_RUNNERS_ENABLED: "true"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      # Keep the n8n UI on localhost; only the webhook needs to be reachable by Convex.
+      WEBHOOK_URL: ${N8N_PUBLIC_URL:-http://localhost:5678/}
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n/workflows:/workflows:ro
+    extra_hosts:
+      # Lets n8n reach a local Convex backend running on the host (npx convex dev).
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  n8n_data:

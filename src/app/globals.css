@@ -1,26 +1,53 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-brand-50: #effdf6;
+  --color-brand-100: #d8f9e8;
+  --color-brand-500: #16a36a;
+  --color-brand-600: #0e8656;
+  --color-brand-700: #0f6b47;
+  --color-ink: #10201a;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: #f7f8f6;
+  color: var(--color-ink);
+}
+
+@utility card {
+  border-radius: 0.875rem;
+  border: 1px solid rgb(0 0 0 / 0.07);
+  background: white;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
+}
+
+@utility btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  border-radius: 0.625rem;
+  padding: 0.5rem 0.875rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition: background-color 120ms, opacity 120ms;
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+@utility field {
+  width: 100%;
+  border-radius: 0.625rem;
+  border: 1px solid rgb(0 0 0 / 0.12);
+  background: white;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  &:focus {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 1px;
+  }
 }

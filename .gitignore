@@ -39,3 +39,14 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Convex local backend data
+.convex/
+
+# n8n secrets
+n8n/.env
+!.env.example
+!n8n/.env.example
+
+# Personal presentation (kept out of the public repo)
+docs/*.pptx
