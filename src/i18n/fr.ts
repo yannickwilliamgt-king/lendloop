@@ -69,6 +69,10 @@ const fr: Dict = {
     requestToBorrow: "Demander à emprunter",
     removeAdmin: "Retirer (admin)",
     confirmRemove: (name: string) => `Retirer « ${name} » de LendLoop ? Les demandes en attente seront refusées.`,
+    translatedFrom: (language: string) => `Traduit de l'${language}`.replace(/de l'([^aeiouéh])/i, "du $1"),
+    showOriginal: "Voir l'original",
+    showTranslation: "Voir la traduction",
+    translating: "Traduction…",
   },
   borrow: {
     title: (name: string) => `Emprunter « ${name} »`,

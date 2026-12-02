@@ -51,6 +51,19 @@ export default defineSchema({
     .index("by_borrower", ["borrowerId"])
     .index("by_status_end", ["status", "endDate"]),
 
+  // Machine translations of listings, one row per tool and target language.
+  // Deleted when the owner edits the tool, so a stale translation is never shown.
+  translations: defineTable({
+    toolId: v.id("tools"),
+    lang: locale,
+    sourceLang: v.string(), // as detected by DeepL, e.g. "EN"
+    same: v.boolean(), // already written in `lang`: nothing to translate
+    name: v.string(),
+    description: v.string(),
+  })
+    .index("by_tool_lang", ["toolId", "lang"])
+    .index("by_tool", ["toolId"]),
+
   // Outbox of events sent to n8n. Retries are driven from here, never silent.
   outbox: defineTable({
     loanId: v.id("loans"),

@@ -9,8 +9,8 @@ import { CATEGORY_ICON } from "@/lib/labels";
 import { useI18n } from "@/i18n/I18nProvider";
 
 export default function Home() {
-  const tools = useQuery(api.tools.listPublic);
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const tools = useQuery(api.tools.listPublic, { lang: locale });
 
   return (
     <>

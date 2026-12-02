@@ -36,7 +36,15 @@ A neighborhood tool-lending board: neighbors list the tools they are willing to 
 - **Clerk** sign-in screens follow the chosen language (`@clerk/localizations`).
 - **Server errors** carry a stable `key` and `params` (e.g. `invalid.tooLong`, `{ max: 30 }`), which the UI translates. The English `message` stays as a fallback for logs and tests.
 - **Notifications:** each user's language is saved in Convex (`users.locale`) and sent in the webhook payload. n8n writes notifications and reminders in that language.
-- **Listings** are shown as their owner wrote them. Automatic translation of user content is a possible next step: see "What I would change for production".
+- **Listings are translated automatically** with the [DeepL API](https://developers.deepl.com) (Free plan: 500,000 characters per month):
+  - **On demand.** When a signed-in reader sees a listing written in another language, a Convex action translates it.
+  - **Batched.** Up to 25 listings go to DeepL in a single request.
+  - **Cached.** The result is stored in the `translations` table, so each listing is translated once per language. Reactive queries show it straight away.
+  - **Shown with its source.** The card says "Translated from English · Show original".
+  - **Exceptions.** Owners always see their own text. A listing already in the reader's language is marked as such and never re-sent.
+  - **Edits.** Editing a listing deletes its translations. A translation that finishes after an edit is discarded.
+  - **Quota safety.** Anonymous visitors only see cached translations (public page) and never call DeepL. If the key is missing or DeepL fails (e.g. quota reached, HTTP 456), the original text is shown.
+  - **Data minimisation.** Only the tool's name and description are sent, never who owns it.
 
 ## Architecture
 
@@ -153,7 +161,14 @@ This writes `NEXT_PUBLIC_CONVEX_URL` and `NEXT_PUBLIC_CONVEX_SITE_URL` to `.env.
    ```
    Convex reads them from the verified token, never from the client. Without them, users show as "Neighbor" and notifications carry no e-mail.
 
-### 3. Secrets shared with n8n
+### 3. Automatic translation (optional)
+Create a free DeepL API account, then:
+```bash
+npx convex env set DEEPL_API_KEY <your-key>:fx   # Free keys end with ":fx"
+```
+Without it, LendLoop works the same and shows listings untranslated.
+
+### 4. Secrets shared with n8n
 ```bash
 npx convex env set N8N_WEBHOOK_SECRET  "$(openssl rand -hex 32)"
 npx convex env set N8N_CALLBACK_SECRET "$(openssl rand -hex 32)"
@@ -161,7 +176,7 @@ npx convex env set N8N_WEBHOOK_URL     http://localhost:5678/webhook/lendloop-lo
 cp n8n/.env.example n8n/.env   # copy the same two secret values + an N8N_ENCRYPTION_KEY
 ```
 
-### 4. n8n
+### 5. n8n
 ```bash
 docker compose up -d     # http://localhost:5678, create the owner account on first visit
 npm run n8n:import       # imports the 3 workflows
@@ -170,7 +185,7 @@ In n8n, open each workflow and **activate** it. The two main workflows already p
 
 > If Convex runs in the cloud, it must be able to reach the webhook. Expose n8n with a tunnel or a domain, then set `N8N_PUBLIC_URL` and update `N8N_WEBHOOK_URL`.
 
-### 5. Run
+### 6. Run
 ```bash
 npm run seed    # optional: a few demo tools from two fictional neighbors
 npm run dev     # http://localhost:3000
@@ -188,6 +203,7 @@ Sign in, then promote yourself to admin if you want to try moderation:
 | | `N8N_WEBHOOK_URL` | Where loan events are sent (unset = automation off, events marked `skipped`) |
 | | `N8N_WEBHOOK_SECRET` | Signs Convex → n8n |
 | | `N8N_CALLBACK_SECRET` | Verifies n8n → Convex |
+| | `DEEPL_API_KEY` | Optional: automatic translation of listings |
 | `n8n/.env` | `CONVEX_SITE_URL` | Convex HTTP actions base URL (`*.convex.site`) |
 | | `LENDLOOP_WEBHOOK_SECRET` | = `N8N_WEBHOOK_SECRET` |
 | | `LENDLOOP_CALLBACK_SECRET` | = `N8N_CALLBACK_SECRET` |
@@ -200,7 +216,7 @@ Secrets live only in environment variables: `.env*` and `n8n/.env` are gitignore
 ```bash
 npm test
 ```
-17 tests with `convex-test` run the real Convex functions against an in-memory backend:
+23 tests with `convex-test` run the real Convex functions against an in-memory backend:
 - the public query exposes no owner data;
 - users cannot edit, delete or answer what is not theirs;
 - admin-only functions refuse users, and roles cannot be self-assigned;
@@ -208,7 +224,8 @@ npm test
 - outbox delivery is signed, holds only the recipient's contact, is retried 5 times and then marked failed;
 - n8n endpoints reject unsigned, wrongly signed, expired and cross-endpoint-replayed calls;
 - reminder write-backs are idempotent, and re-runs do not re-remind;
-- workflow errors reach the admin view.
+- workflow errors reach the admin view;
+- translations: one batched DeepL call then cache hits, same-language listings, edits invalidate the cache, no call for anonymous visitors or without a key, original text kept when DeepL fails.
 
 The integration was also checked end to end against a real n8n 2.49 in Docker and a local Convex backend:
 - an unsigned or tampered webhook gets 401;
@@ -245,11 +262,6 @@ To try it yourself, backdate an approved loan with `npx convex run seed:backdate
   - Expose only `/webhook/*` publicly, with the UI behind SSO or a VPN.
   - Pin the image version and enable backups.
 - **Dead-letter replay.** Add an admin button to re-queue `failed` outbox events once n8n is healthy again.
-- **Translate listings automatically.**
-  - Detect each listing's language when it is saved.
-  - Translate it on first view into the viewer's language from a Convex action (DeepL API Free, Azure Translator F0, or a self-hosted LibreTranslate container next to n8n).
-  - Cache each translation per listing and language, so a listing is translated once per language.
-  - Show "Translated from English · show original".
 - **Time zones.** Store each neighborhood's time zone and compute "overdue" and reminder time locally instead of in UTC.
 - **Abuse limits.** Rate-limit requests per user, cap pending requests, and add reporting and blocking between neighbors.
 - **Observability.** Sentry on the front end and Convex, structured logs shipped to Datadog, an alert when `failed` notifications or workflow errors appear, and a dashboard for delivery latency.

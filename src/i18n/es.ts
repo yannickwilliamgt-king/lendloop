@@ -69,6 +69,10 @@ const es: Dict = {
     requestToBorrow: "Pedir prestado",
     removeAdmin: "Retirar (admin)",
     confirmRemove: (name: string) => `¿Retirar «${name}» de LendLoop? Las solicitudes pendientes serán rechazadas.`,
+    translatedFrom: (language: string) => `Traducido del ${language}`,
+    showOriginal: "Ver original",
+    showTranslation: "Ver traducción",
+    translating: "Traduciendo…",
   },
   borrow: {
     title: (name: string) => `Pedir prestado «${name}»`,

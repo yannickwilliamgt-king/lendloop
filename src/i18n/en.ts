@@ -68,6 +68,10 @@ const en = {
     requestToBorrow: "Request to borrow",
     removeAdmin: "Remove (admin)",
     confirmRemove: (name: string) => `Remove "${name}" from LendLoop? Pending requests will be declined.`,
+    translatedFrom: (language: string) => `Translated from ${language}`,
+    showOriginal: "Show original",
+    showTranslation: "Show translation",
+    translating: "Translating…",
   },
   borrow: {
     title: (name: string) => `Borrow “${name}”`,

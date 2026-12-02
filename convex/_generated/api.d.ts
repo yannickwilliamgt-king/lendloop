@@ -18,6 +18,7 @@ import type * as loans from "../loans.js";
 import type * as outbox from "../outbox.js";
 import type * as seed from "../seed.js";
 import type * as tools from "../tools.js";
+import type * as translations from "../translations.js";
 import type * as users from "../users.js";
 
 import type {
@@ -37,6 +38,7 @@ declare const fullApi: ApiFromModules<{
   outbox: typeof outbox;
   seed: typeof seed;
   tools: typeof tools;
+  translations: typeof translations;
   users: typeof users;
 }>;
 

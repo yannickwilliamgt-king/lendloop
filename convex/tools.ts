@@ -3,7 +3,8 @@ import { mutation, query, type MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { forbidden, invalid, notFound, requireUser } from "./lib/auth";
 import { enqueueLoanEvent } from "./outbox";
-import { category, condition } from "./schema";
+import { category, condition, locale } from "./schema";
+import { translationFor } from "./translations";
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? "Neighbor";
 
@@ -16,21 +17,31 @@ function cleanText(value: string, field: "name" | "description", max: number, mi
   return s;
 }
 
-/** Public page: name and category only. No owner, no condition, no description. */
+/**
+ * Public page: name and category only. No owner, no condition, no description.
+ * The name is shown in the visitor's language when a translation is already cached
+ * (anonymous visitors never trigger a new translation).
+ */
 export const listPublic = query({
-  args: {},
-  handler: async (ctx) => {
+  args: { lang: v.optional(locale) },
+  handler: async (ctx, args) => {
     const tools = await ctx.db
       .query("tools")
       .withIndex("by_removed_category", (q) => q.eq("removed", false))
       .collect();
-    return tools.filter((t) => !t.onLoan).map((t) => ({ _id: t._id, name: t.name, category: t.category }));
+    const available = tools.filter((t) => !t.onLoan);
+    return Promise.all(
+      available.map(async (t) => {
+        const { translation } = await translationFor(ctx, t, args.lang);
+        return { _id: t._id, name: translation?.name ?? t.name, category: t.category };
+      }),
+    );
   },
 });
 
 /** Signed-in catalogue with availability, filterable by category. */
 export const list = query({
-  args: { category: v.optional(category) },
+  args: { category: v.optional(category), lang: v.optional(locale) },
   handler: async (ctx, args) => {
     const me = await requireUser(ctx);
     const tools = await ctx.db
@@ -41,8 +52,10 @@ export const list = query({
       .collect();
     const owners = new Map<Id<"users">, Doc<"users"> | null>();
     for (const t of tools) if (!owners.has(t.ownerId)) owners.set(t.ownerId, await ctx.db.get(t.ownerId));
-    return tools.map((t) => {
+    return Promise.all(tools.map(async (t) => {
       const owner = owners.get(t.ownerId);
+      // Your own listings are shown as you wrote them.
+      const { translation, pending } = t.ownerId === me._id ? { translation: null, pending: false } : await translationFor(ctx, t, args.lang);
       return {
         _id: t._id,
         name: t.name,
@@ -53,8 +66,10 @@ export const list = query({
         isMine: t.ownerId === me._id,
         ownerFirstName: owner ? firstName(owner.name) : "Neighbor",
         ownerTrusted: owner?.trustedLender ?? false,
+        translation,
+        translationPending: pending,
       };
-    });
+    }));
   },
 });
 
@@ -93,6 +108,9 @@ export const update = mutation({
     if (!tool || tool.removed) notFound("Tool");
     // Users edit only their own listings. Admins moderate by removing, not by rewriting.
     if (tool.ownerId !== me._id) forbidden("forbidden.editOwn", "You can only edit your own listings.");
+    // The text changes: cached translations are now wrong.
+    const cached = await ctx.db.query("translations").withIndex("by_tool", (q) => q.eq("toolId", toolId)).collect();
+    for (const row of cached) await ctx.db.delete(row._id);
     await ctx.db.patch(toolId, {
       name: cleanText(args.name, "name", 80, 2),
       category: args.category,

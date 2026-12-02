@@ -1,7 +1,7 @@
 "use client";
 
-import { useMutation, useQuery } from "convex/react";
-import { useState } from "react";
+import { useAction as useConvexAction, useMutation, useQuery } from "convex/react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { CATEGORIES, CATEGORY_ICON, type Category } from "@/lib/labels";
@@ -11,9 +11,25 @@ import { Empty, ErrorText, Loading, Modal, StatusBadge, TrustedBadge, useAction 
 const today = () => new Date().toISOString().slice(0, 10);
 
 export function Browse({ isAdmin }: { isAdmin: boolean }) {
-  const { t } = useI18n();
+  const { t, locale, tag } = useI18n();
   const [category, setCategory] = useState<Category | undefined>();
-  const tools = useQuery(api.tools.list, { category });
+  const tools = useQuery(api.tools.list, { category, lang: locale });
+  const [showOriginal, setShowOriginal] = useState<Set<string>>(new Set());
+  const translating = useAutoTranslate(tools, locale);
+  const languageName = (code: string) => {
+    try {
+      return new Intl.DisplayNames(tag, { type: "language" }).of(code.slice(0, 2).toLowerCase()) ?? code;
+    } catch {
+      return code;
+    }
+  };
+  const toggleOriginal = (id: string) =>
+    setShowOriginal((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   const [borrowing, setBorrowing] = useState<{ id: Id<"tools">; name: string } | null>(null);
   const remove = useMutation(api.tools.remove);
   const action = useAction();
@@ -38,18 +54,35 @@ export function Browse({ isAdmin }: { isAdmin: boolean }) {
         <Empty>{t.browse.empty}</Empty>
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {tools.map((tool) => (
+          {tools.map((tool) => {
+            const tr = tool.translation && !showOriginal.has(tool._id) ? tool.translation : null;
+            const name = tr?.name ?? tool.name;
+            const description = tr ? tr.description : tool.description;
+            return (
             <li key={tool._id} className="card flex flex-col p-4">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <p className="font-medium">{tool.name}</p>
+                  <p className="font-medium" lang={tr ? locale : undefined}>{name}</p>
                   <p className="text-sm text-zinc-500">
                     {CATEGORY_ICON[tool.category]} {t.categories[tool.category]} · {t.conditions[tool.condition]}
                   </p>
                 </div>
                 <StatusBadge status={tool.status} />
               </div>
-              {tool.description && <p className="mt-2 line-clamp-2 text-sm text-zinc-600">{tool.description}</p>}
+              {description && (
+                <p className="mt-2 line-clamp-2 text-sm text-zinc-600" lang={tr ? locale : undefined}>
+                  {description}
+                </p>
+              )}
+              {tool.translation && (
+                <p className="mt-1 text-xs text-zinc-400">
+                  {t.browse.translatedFrom(languageName(tool.translation.from))} ·{" "}
+                  <button className="underline hover:text-zinc-600" onClick={() => toggleOriginal(tool._id)}>
+                    {showOriginal.has(tool._id) ? t.browse.showTranslation : t.browse.showOriginal}
+                  </button>
+                </p>
+              )}
+              {tool.translationPending && translating.has(tool._id) && <p className="mt-1 text-xs text-zinc-400">{t.browse.translating}</p>}
               <div className="mt-3 flex items-center gap-2 text-sm text-zinc-500">
                 <span>{t.browse.lentBy(tool.isMine ? t.browse.you : tool.ownerFirstName)}</span>
                 {tool.ownerTrusted && <TrustedBadge />}
@@ -73,13 +106,39 @@ export function Browse({ isAdmin }: { isAdmin: boolean }) {
                 )}
               </div>
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
 
       {borrowing && <BorrowDialog tool={borrowing} onClose={() => setBorrowing(null)} />}
     </div>
   );
+}
+
+/**
+ * Asks Convex to translate the listings shown that have no translation in the reader's
+ * language yet. Each tool is asked once per language and session; results arrive through
+ * the reactive query. If translation is off or fails, the original text simply stays.
+ */
+function useAutoTranslate(tools: { _id: Id<"tools">; translationPending: boolean }[] | undefined, locale: "en" | "fr" | "es") {
+  const ensure = useConvexAction(api.translations.ensure);
+  const asked = useRef(new Set<string>());
+  const [inFlight, setInFlight] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    if (!tools) return;
+    const ids = tools.filter((x) => x.translationPending && !asked.current.has(`${locale}:${x._id}`)).map((x) => x._id);
+    if (ids.length === 0) return;
+    ids.forEach((id) => asked.current.add(`${locale}:${id}`));
+    for (let i = 0; i < ids.length; i += 25) {
+      const batch = ids.slice(i, i + 25);
+      setInFlight((prev) => new Set([...prev, ...batch]));
+      void ensure({ toolIds: batch, lang: locale })
+        .catch(() => {})
+        .finally(() => setInFlight((prev) => new Set([...prev].filter((id) => !batch.includes(id as Id<"tools">)))));
+    }
+  }, [tools, locale, ensure]);
+  return inFlight;
 }
 
 function FilterChip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
